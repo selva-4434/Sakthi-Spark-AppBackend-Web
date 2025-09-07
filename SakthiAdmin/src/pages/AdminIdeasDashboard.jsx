@@ -93,6 +93,8 @@ const AdminIdeasDashboard = () => {
   const [filterDepartment, setFilterDepartment] = useState('all');
   const [filterPriority, setFilterPriority] = useState('all');
   const [departments, setDepartments] = useState([]);
+  const [pagination, setPagination] = useState({ currentPage: 1, totalPages: 1, total: 0 });
+  const PAGE_LIMIT = 20;
   const [fullscreenImage, setFullscreenImage] = useState(null); // Add this state
 
   // Move fetchStats outside useEffect so it can be called after status update
@@ -116,7 +118,7 @@ const AdminIdeasDashboard = () => {
   const fetchIdeas = async () => {
     try {
       setIdeasLoading(true);
-      let ideasUrl = `/api/admin/ideas?limit=50&sortBy=createdAt&sortOrder=desc`;
+      let ideasUrl = `/api/admin/ideas?limit=${PAGE_LIMIT}&page=${pagination.currentPage}&sortBy=createdAt&sortOrder=desc`;
       if (selectedStatus && selectedStatus !== 'all') ideasUrl += `&status=${selectedStatus}`;
       if (search) ideasUrl += `&search=${encodeURIComponent(search)}`;
       if (filterStatus && filterStatus !== 'all') ideasUrl += `&status=${filterStatus}`;
@@ -131,6 +133,11 @@ const AdminIdeasDashboard = () => {
       const ideasResponse = await apiClient.get(ideasUrl);
       setIdeas(ideasResponse.data.ideas || []);
       setDepartments(ideasResponse.data.departments || []);
+      setPagination({
+        currentPage: ideasResponse.data.currentPage,
+        totalPages: ideasResponse.data.totalPages,
+        total: ideasResponse.data.total
+      });
     } catch (err) {
       setIdeasError('Failed to fetch ideas list');
     } finally {
@@ -138,9 +145,14 @@ const AdminIdeasDashboard = () => {
     }
   };
 
+  // reset to page 1 when filters change
+  useEffect(() => {
+    setPagination(prev => ({ ...prev, currentPage: 1 }));
+  }, [selectedStatus, search, filterStatus, filterDepartment, filterPriority, isAdmin]);
+
   useEffect(() => {
     fetchIdeas();
-  }, [selectedStatus, search, filterStatus, filterDepartment, filterPriority, isAdmin]);
+  }, [selectedStatus, search, filterStatus, filterDepartment, filterPriority, isAdmin, pagination.currentPage]);
 
   const handleViewIdea = (idea) => {
     setSelectedIdea(idea);
@@ -319,7 +331,7 @@ const AdminIdeasDashboard = () => {
                     setFilterDepartment('all');
                     setFilterPriority('all');
                     setIdeasLoading(true);
-                    let refreshIdeasUrl = `/api/admin/ideas?limit=50&sortBy=createdAt&sortOrder=desc`;
+                    let refreshIdeasUrl = `/api/admin/ideas?limit=${PAGE_LIMIT}&page=1&sortBy=createdAt&sortOrder=desc`;
                     if (selectedStatus && selectedStatus !== 'all') refreshIdeasUrl += `&status=${selectedStatus}`;
                     apiClient.get(refreshIdeasUrl).then(refreshResponse => {
                       setIdeas(refreshResponse.data.ideas || []);
@@ -406,6 +418,59 @@ const AdminIdeasDashboard = () => {
                     })}
                   </tbody>
                 </table>
+                {/* Pagination */}
+                {pagination.totalPages > 1 && (
+                  <div className="bg-secondary-container px-4 py-3 border-t border-background sm:px-6">
+                    <div className="flex items-center justify-between">
+                      <div className="hidden sm:flex sm:flex-1 sm:items-center sm:justify-between">
+                        <div>
+                          <p className="text-base text-gray-700">
+                            Showing <span className="font-medium">{((pagination.currentPage - 1) * PAGE_LIMIT) + 1}</span> to{' '}
+                            <span className="font-medium">{Math.min(pagination.currentPage * PAGE_LIMIT, pagination.total)}</span>{' '}
+                            of <span className="font-medium">{pagination.total}</span> results
+                          </p>
+                        </div>
+                        <div>
+                          <nav className="relative z-0 inline-flex rounded-md shadow-sm -space-x-px">
+                            {(() => {
+                              const pages = [];
+                              if (pagination.totalPages <= 5) {
+                                for (let i = 1; i <= pagination.totalPages; i++) pages.push(i);
+                              } else {
+                                if (pagination.currentPage <= 3) {
+                                  pages.push(1, 2, 3);
+                                } else if (pagination.currentPage >= pagination.totalPages - 2) {
+                                  pages.push(pagination.totalPages - 2, pagination.totalPages - 1, pagination.totalPages);
+                                } else {
+                                  pages.push(pagination.currentPage - 1, pagination.currentPage, pagination.currentPage + 1);
+                                }
+                              }
+                              return (
+                                <>
+                                  {pagination.currentPage > 1 && (
+                                    <>
+                                      <button onClick={() => setPagination(prev => ({ ...prev, currentPage: 1 }))} className="relative inline-flex items-center px-3 py-2 border bg-white border-gray-300 text-base font-medium text-gray-500 hover:bg-gray-50">First</button>
+                                      <button onClick={() => setPagination(prev => ({ ...prev, currentPage: prev.currentPage - 1 }))} className="relative inline-flex items-center px-3 py-2 border bg-white border-gray-300 text-base font-medium text-gray-500 hover:bg-gray-50">Prev</button>
+                                    </>
+                                  )}
+                                  {pages.map(p => (
+                                    <button key={p} onClick={() => setPagination(prev => ({ ...prev, currentPage: p }))} className={`relative inline-flex items-center px-4 py-2 border text-base font-medium ${p === pagination.currentPage ? 'z-10 bg-blue-50 border-blue-500 text-blue-600' : 'bg-white border-gray-300 text-gray-500 hover:bg-gray-50'}`}>{p}</button>
+                                  ))}
+                                  {pagination.currentPage < pagination.totalPages && (
+                                    <>
+                                      <button onClick={() => setPagination(prev => ({ ...prev, currentPage: prev.currentPage + 1 }))} className="relative inline-flex items-center px-3 py-2 border bg-white border-gray-300 text-base font-medium text-gray-500 hover:bg-gray-50">Next</button>
+                                      <button onClick={() => setPagination(prev => ({ ...prev, currentPage: pagination.totalPages }))} className="relative inline-flex items-center px-3 py-2 border bg-white border-gray-300 text-base font-medium text-gray-500 hover:bg-gray-50">Last</button>
+                                    </>
+                                  )}
+                                </>
+                              );
+                            })()}
+                          </nav>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
                 {ideas.length === 0 && (
                   <div className="text-center text-gray-500 py-8">
                     {(isReviewer && selectedStatus === 'under_review')

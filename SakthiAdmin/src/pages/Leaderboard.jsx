@@ -11,9 +11,18 @@ const Leaderboard = () => {
     search: ''
   });
   const [departments, setDepartments] = useState([]);
+  const [pagination, setPagination] = useState({ currentPage: 1, totalPages: 1, total: 0 });
+  const PAGE_LIMIT = 100;
 
+  // fetch data when filters or page changes
   useEffect(() => {
     fetchLeaderboard();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filters, pagination.currentPage]);
+
+  // reset to page 1 when filters change
+  useEffect(() => {
+    setPagination(prev => ({ ...prev, currentPage: 1 }));
   }, [filters]);
 
   const fetchLeaderboard = async () => {
@@ -22,7 +31,8 @@ const Leaderboard = () => {
       const params = new URLSearchParams();
       params.append('sortBy', 'creditPoints');
       params.append('sortOrder', 'desc');
-      params.append('limit', '100');
+      params.append('limit', PAGE_LIMIT.toString());
+      params.append('page', pagination.currentPage.toString());
       
       if (filters.department && filters.department !== 'all') {
         params.append('department', filters.department);
@@ -32,7 +42,12 @@ const Leaderboard = () => {
       }
 
       const response = await apiClient.get(`/api/admin/users?${params}`);
-      setEmployees(response.data.users);
+      setEmployees(response.data.users || []);
+      setPagination({
+        currentPage: response.data.currentPage,
+        totalPages: response.data.totalPages,
+        total: response.data.total
+      });
       setDepartments(response.data.departments);
     } catch (error) {
       console.error('Failed to fetch leaderboard:', error);
@@ -272,7 +287,7 @@ const Leaderboard = () => {
             </tbody>
           </table>
         </div>
-        {/* Mobile swipe hint and right fade */}
+        {/* Pagination */}        {pagination.totalPages > 1 && (          <div className="bg-secondary-container px-4 py-3 border-t border-background sm:px-6">            <div className="flex items-center justify-between">              <div className="hidden sm:flex sm:flex-1 sm:items-center sm:justify-between">                <div>                  <p className="text-base text-gray-700">                    Showing <span className="font-medium">{((pagination.currentPage - 1) * PAGE_LIMIT) + 1}</span> to{' '}                    <span className="font-medium">{Math.min(pagination.currentPage * PAGE_LIMIT, pagination.total)}</span>{' '}                    of <span className="font-medium">{pagination.total}</span> results                  </p>                </div>                <div>                  <nav className="relative z-0 inline-flex rounded-md shadow-sm -space-x-px">                    {(() => {                      const pages = [];                      if (pagination.totalPages <= 5) {                        for (let i = 1; i <= pagination.totalPages; i++) pages.push(i);                      } else {                        if (pagination.currentPage <= 3) {                          pages.push(1, 2, 3);                        } else if (pagination.currentPage >= pagination.totalPages - 2) {                          pages.push(pagination.totalPages - 2, pagination.totalPages - 1, pagination.totalPages);                        } else {                          pages.push(pagination.currentPage - 1, pagination.currentPage, pagination.currentPage + 1);                        }                      }                      return (                        <>                          {pagination.currentPage > 1 && (                            <>                              <button onClick={() => setPagination(prev => ({ ...prev, currentPage: 1 }))} className="relative inline-flex items-center px-3 py-2 border bg-white border-gray-300 text-base font-medium text-gray-500 hover:bg-gray-50">First</button>                              <button onClick={() => setPagination(prev => ({ ...prev, currentPage: prev.currentPage - 1 }))} className="relative inline-flex items-center px-3 py-2 border bg-white border-gray-300 text-base font-medium text-gray-500 hover:bg-gray-50">Prev</button>                            </>                          )}                          {pages.map(p => (                            <button key={p} onClick={() => setPagination(prev => ({ ...prev, currentPage: p }))} className={`relative inline-flex items-center px-4 py-2 border text-base font-medium ${p === pagination.currentPage ? 'z-10 bg-blue-50 border-blue-500 text-blue-600' : 'bg-white border-gray-300 text-gray-500 hover:bg-gray-50'}`}>{p}</button>                          ))}                          {pagination.currentPage < pagination.totalPages && (                            <>                              <button onClick={() => setPagination(prev => ({ ...prev, currentPage: prev.currentPage + 1 }))} className="relative inline-flex items-center px-3 py-2 border bg-white border-gray-300 text-base font-medium text-gray-500 hover:bg-gray-50">Next</button>                              <button onClick={() => setPagination(prev => ({ ...prev, currentPage: pagination.totalPages }))} className="relative inline-flex items-center px-3 py-2 border bg-white border-gray-300 text-base font-medium text-gray-500 hover:bg-gray-50">Last</button>                            </>                          )}                        </>                      );                    })()}                  </nav>                </div>              </div>            </div>          </div>        )}        {/* Mobile swipe hint and right fade */}
         <div className="block sm:hidden text-center text-xs text-gray-400 mt-2">Swipe left/right to see more &rarr;</div>
         <div className="pointer-events-none absolute top-0 right-0 h-full w-6 bg-gradient-to-l from-secondary-container to-transparent hidden sm:block" />
       </div>

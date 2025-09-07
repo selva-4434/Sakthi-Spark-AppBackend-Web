@@ -457,7 +457,9 @@ router.post('/bulk-import', authenticateToken, requireAdmin, (req, res, next) =>
       });
     }
 
+    console.timeEnd('parse-excel');
     console.log(`Processing ${data.length} rows from Excel file`);
+    console.time('validate-build');
 
     const results = [];
     const successes = [];
@@ -480,6 +482,8 @@ router.post('/bulk-import', authenticateToken, requireAdmin, (req, res, next) =>
     const existingByEmpNumMap = new Map(existingByEmpNumDocs.map(u => [String(u.employeeNumber), u]));
     const emailToEmpNumMap = new Map(existingByEmailDocs.map(u => [String(u.email).toLowerCase(), String(u.employeeNumber)]));
 
+    // Prepare bulk operations array
+    const bulkOps = [];
     // Process each row with comprehensive error handling
     for (let i = 0; i < data.length; i++) {
       const row = data[i];
@@ -576,24 +580,20 @@ router.post('/bulk-import', authenticateToken, requireAdmin, (req, res, next) =>
         const tempUser = new User(employeeData);
         await tempUser.validate();
 
-        // Upsert (update if exists, create if new)
-        const updated = await User.findOneAndUpdate(
-          { employeeNumber: employeeData.employeeNumber },
-          employeeData,
-          { 
-            upsert: true, 
-            new: true, 
-            runValidators: true,
-            setDefaultsOnInsert: true
-          }
-        );
+        // Push a bulk upsert operation (processed later)
+        bulkOps.push({
+          updateOne: {
+            filter: { employeeNumber: employeeData.employeeNumber },
+            update: { $set: { ...employeeData, isActive: true } },
+            upsert: true,
+          },
+        });
 
-        results.push(updated);
         const action = existingByEmpNumMap.has(employeeData.employeeNumber) ? 'Updated' : 'Created';
         successes.push(`Row ${i + 2}: ${action} employee ${employeeData.name} (${employeeData.employeeNumber})`);
 
-        // Update local maps to reflect this change for subsequent rows
-        existingByEmpNumMap.set(employeeData.employeeNumber, updated);
+        // Update local maps for subsequent validation
+        existingByEmpNumMap.set(employeeData.employeeNumber, employeeData);
         emailToEmpNumMap.set(employeeData.email, employeeData.employeeNumber);
 
       } catch (error) {
@@ -612,6 +612,14 @@ router.post('/bulk-import', authenticateToken, requireAdmin, (req, res, next) =>
         
         errors.push(`Row ${i + 2}: ${errorMessage}`);
       }
+    }
+
+    console.timeEnd('validate-build');
+    console.time('bulkWrite');
+    // Execute accumulated bulk operations (reactivates soft-deleted users and applies inserts/updates)
+    if (bulkOps.length) {
+      await User.bulkWrite(bulkOps, { ordered: false });
+      console.timeEnd('bulkWrite');
     }
 
     // Clean up uploaded file

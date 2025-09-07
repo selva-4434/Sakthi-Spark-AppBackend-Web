@@ -17,6 +17,7 @@ import {
   CheckCircle
 } from 'lucide-react';
 import axios from 'axios';
+import { format } from 'date-fns';
 import apiClient from '../api/apiClient';
 import { useAuth } from '../context/AuthContext';
 
@@ -35,6 +36,8 @@ const EmployeeManagement = () => {
     totalPages: 1,
     total: 0
   });
+  // Track last updated timestamp
+  const [lastUpdated, setLastUpdated] = useState(null);
 
   // Modal states
   const [showAddModal, setShowAddModal] = useState(false);
@@ -74,21 +77,40 @@ const EmployeeManagement = () => {
 
   const { isAdmin, user } = useAuth();
 
+  // Reset to first page whenever filters change
+  useEffect(() => {
+    setPagination(prev => ({ ...prev, currentPage: 1 }));
+  }, [filters]);
+
   useEffect(() => {
     fetchEmployees();
   }, [filters, pagination.currentPage]);
 
+  const PAGE_LIMIT = 20; // rows per page
+
   const fetchEmployees = async () => {
     try {
       setLoading(true);
-      const response = await apiClient.get('/api/admin/users');
-      setEmployees(response.data.users);
+      const response = await apiClient.get('/api/admin/users', {
+        params: {
+          page: pagination.currentPage,
+          limit: PAGE_LIMIT,
+          department: filters.department !== 'all' ? filters.department : undefined,
+          search: filters.search || undefined,
+          sortBy: filters.sortBy,
+          sortOrder: filters.sortOrder,
+        },
+      });
+      setEmployees(response.data.users || []);
       setDepartments(response.data.departments);
       setPagination({
         currentPage: response.data.currentPage,
         totalPages: response.data.totalPages,
+        pageLimit: PAGE_LIMIT,
         total: response.data.total
       });
+      // update last updated timestamp
+      setLastUpdated(new Date());
     } catch (error) {
       console.error('Failed to fetch users:', error);
       showAlert('error', 'Failed to fetch users');
@@ -124,6 +146,8 @@ const EmployeeManagement = () => {
       }
       const response = await apiClient.post('/api/admin/employees', payload);
       setEmployees(prev => [response.data, ...prev]);
+      setPagination(prev => ({ ...prev, total: prev.total + 1 }));
+      setLastUpdated(new Date());
       setShowAddModal(false);
       resetForm();
       showAlert('success', 'Employee added successfully!');
@@ -146,6 +170,7 @@ const EmployeeManagement = () => {
       ));
       setShowEditModal(false);
       setSelectedEmployee(null);
+      setLastUpdated(new Date());
       resetForm();
       showAlert('success', 'Employee updated successfully!');
     } catch (error) {
@@ -161,6 +186,8 @@ const EmployeeManagement = () => {
     try {
       await apiClient.delete(`/api/admin/users/${employee._id}`);
       setEmployees(prev => prev.filter(emp => emp._id !== employee._id));
+      setPagination(prev => ({ ...prev, total: Math.max(prev.total - 1, 0) }));
+      setLastUpdated(new Date());
       showAlert('success', 'Employee deleted successfully!');
     } catch (error) {
       showAlert('error', 'Failed to delete employee');
@@ -176,10 +203,15 @@ const EmployeeManagement = () => {
       setEmployees(prev => prev.map(emp => 
         emp._id === employee._id ? response.data : emp
       ));
+      setLastUpdated(new Date());
       showAlert('success', 'Credit points updated successfully!');
     } catch (error) {
       showAlert('error', 'Failed to update credit points');
     }
+  };
+
+  const handleRefresh = () => {
+    window.location.reload();
   };
 
   const handleExport = async () => {
@@ -249,6 +281,11 @@ const EmployeeManagement = () => {
           warnings: response.data.warnings || [],
           count: response.data.employees?.length || 0
         });
+        // refresh data to immediately show reactivated/inserted employees
+        setShowImportModal(false);
+        setPagination(prev => ({ ...prev, currentPage: 1 }));
+        setLastUpdated(new Date());
+        fetchEmployees();
         
         // Show appropriate alert based on results
         if (response.data.summary.failed === 0) {
@@ -344,6 +381,7 @@ const EmployeeManagement = () => {
       });
       
       // Refresh the employee list
+      setLastUpdated(new Date());
       await fetchEmployees();
       
       // Show success alert
@@ -516,7 +554,7 @@ const EmployeeManagement = () => {
       </div>
 
       {/* Stats Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 sm:gap-6">
         <div className="bg-secondaryContainer rounded-lg shadow-sm border border-background p-6">
           <div className="flex items-center">
             <div className="p-2 bg-blue-100 rounded-lg">
@@ -541,17 +579,7 @@ const EmployeeManagement = () => {
           </div>
         </div>
 
-        <div className="bg-secondaryContainer rounded-lg shadow-sm border border-background p-6">
-          <div className="flex items-center">
-            <div className="p-2 bg-purple-100 rounded-lg">
-              <FileText className="h-6 w-6 text-purple-600" />
-            </div>
-            <div className="ml-4">
-              <p className="text-sm font-medium text-gray-500">Active Records</p>
-              <p className="text-2xl font-bold text-gray-900">{employees.length}</p>
-            </div>
-          </div>
-        </div>
+        {/* Active Records card removed as per request */}
 
         <div className="bg-secondaryContainer rounded-lg shadow-sm border border-background p-6">
           <div className="flex items-center">
@@ -560,7 +588,7 @@ const EmployeeManagement = () => {
             </div>
             <div className="ml-4">
               <p className="text-sm font-medium text-gray-500">Last Updated</p>
-              <p className="text-sm font-bold text-gray-900">Just now</p>
+              <p className="text-sm font-bold text-gray-900">{lastUpdated ? format(lastUpdated, 'PPpp') : '—'}</p>
             </div>
           </div>
         </div>
@@ -628,6 +656,16 @@ const EmployeeManagement = () => {
               <option value="employee">Employee</option>
             </select>
           </div>
+
+          {/* Refresh Button */}
+          <button
+            onClick={handleRefresh}
+            disabled={loading}
+            className="inline-flex items-center justify-center px-4 py-2 border border-gray-300 rounded-lg text-base font-medium text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-50"
+          >
+            <RefreshCw className="h-4 w-4 mr-2" />
+            Refresh
+          </button>
         </div>
       </div>
 
@@ -752,28 +790,79 @@ const EmployeeManagement = () => {
               <div className="hidden sm:flex-1 sm:flex sm:items-center sm:justify-between">
                 <div>
                   <p className="text-base text-gray-700">
-                    Showing <span className="font-medium">{((pagination.currentPage - 1) * 20) + 1}</span> to{' '}
+                    Showing <span className="font-medium">{((pagination.currentPage - 1) * PAGE_LIMIT) + 1}</span> to{' '}
                     <span className="font-medium">
-                      {Math.min(pagination.currentPage * 20, pagination.total)}
+                      {Math.min(pagination.currentPage * PAGE_LIMIT, pagination.total)}
                     </span>{' '}
                     of <span className="font-medium">{pagination.total}</span> results
                   </p>
                 </div>
                 <div>
                   <nav className="relative z-0 inline-flex rounded-md shadow-sm -space-x-px">
-                    {Array.from({ length: pagination.totalPages }, (_, i) => i + 1).map((page) => (
-                      <button
-                        key={page}
-                        onClick={() => setPagination(prev => ({ ...prev, currentPage: page }))}
-                        className={`relative inline-flex items-center px-4 py-2 border text-base font-medium ${
-                          page === pagination.currentPage
-                            ? 'z-10 bg-blue-50 border-blue-500 text-blue-600'
-                            : 'bg-white border-gray-300 text-gray-500 hover:bg-gray-50'
-                        }`}
-                      >
-                        {page}
-                      </button>
-                    ))}
+                    {(() => {
+                          const pages = [];
+                          if (pagination.totalPages <= 5) {
+                            for (let i = 1; i <= pagination.totalPages; i++) pages.push(i);
+                          } else {
+                            if (pagination.currentPage <= 3) {
+                              pages.push(1, 2, 3);
+                            } else if (pagination.currentPage >= pagination.totalPages - 2) {
+                              pages.push(pagination.totalPages - 2, pagination.totalPages - 1, pagination.totalPages);
+                            } else {
+                              pages.push(pagination.currentPage - 1, pagination.currentPage, pagination.currentPage + 1);
+                            }
+                          }
+                          // build button list
+                          return (
+                            <>
+                              {pagination.currentPage > 1 && (
+                                <button
+                                  onClick={() => setPagination(prev => ({ ...prev, currentPage: 1 }))}
+                                  className="relative inline-flex items-center px-3 py-2 border bg-white border-gray-300 text-base font-medium text-gray-500 hover:bg-gray-50"
+                                >
+                                  First
+                                </button>
+                              )}
+                              {pagination.currentPage > 1 && (
+                                <button
+                                  onClick={() => setPagination(prev => ({ ...prev, currentPage: prev.currentPage - 1 }))}
+                                  className="relative inline-flex items-center px-3 py-2 border bg-white border-gray-300 text-base font-medium text-gray-500 hover:bg-gray-50"
+                                >
+                                  Prev
+                                </button>
+                              )}
+                              {pages.map(page => (
+                                <button
+                                  key={page}
+                                  onClick={() => setPagination(prev => ({ ...prev, currentPage: page }))}
+                                  className={`relative inline-flex items-center px-4 py-2 border text-base font-medium ${
+                                    page === pagination.currentPage
+                                      ? 'z-10 bg-blue-50 border-blue-500 text-blue-600'
+                                      : 'bg-white border-gray-300 text-gray-500 hover:bg-gray-50'
+                                  }`}
+                                >
+                                  {page}
+                                </button>
+                              ))}
+                              {pagination.currentPage < pagination.totalPages && (
+                                <button
+                                  onClick={() => setPagination(prev => ({ ...prev, currentPage: prev.currentPage + 1 }))}
+                                  className="relative inline-flex items-center px-3 py-2 border bg-white border-gray-300 text-base font-medium text-gray-500 hover:bg-gray-50"
+                                >
+                                  Next
+                                </button>
+                              )}
+                              {pagination.currentPage < pagination.totalPages && (
+                                <button
+                                  onClick={() => setPagination(prev => ({ ...prev, currentPage: pagination.totalPages }))}
+                                  className="relative inline-flex items-center px-3 py-2 border bg-white border-gray-300 text-base font-medium text-gray-500 hover:bg-gray-50"
+                                >
+                                  Last
+                                </button>
+                              )}
+                            </>
+                          );
+                        })()}
                   </nav>
                 </div>
               </div>
