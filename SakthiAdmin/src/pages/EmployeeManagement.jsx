@@ -77,7 +77,7 @@ const EmployeeManagement = () => {
 
   const { isAdmin, user } = useAuth();
 
-  // Reset to first page whenever filters change
+  // Reset to first page whenever filters change (but not roleFilter since we handle it manually)
   useEffect(() => {
     setPagination(prev => ({ ...prev, currentPage: 1 }));
   }, [filters]);
@@ -91,16 +91,26 @@ const EmployeeManagement = () => {
   const fetchEmployees = async () => {
     try {
       setLoading(true);
-      const response = await apiClient.get('/api/admin/users', {
-        params: {
-          page: pagination.currentPage,
-          limit: PAGE_LIMIT,
-          department: filters.department !== 'all' ? filters.department : undefined,
-          search: filters.search || undefined,
-          sortBy: filters.sortBy,
-          sortOrder: filters.sortOrder,
-        },
+      const params = {
+        page: pagination.currentPage,
+        limit: PAGE_LIMIT,
+        department: filters.department !== 'all' ? filters.department : undefined,
+        role: roleFilter !== 'all' ? roleFilter : undefined,
+        search: filters.search || undefined,
+        sortBy: filters.sortBy,
+        sortOrder: filters.sortOrder,
+      };
+      
+      console.log('Fetching employees with params:', params);
+      
+      const response = await apiClient.get('/api/admin/users', { params });
+      
+      console.log('Fetch response:', { 
+        total: response.data.total, 
+        usersCount: response.data.users?.length,
+        currentRoleFilter: roleFilter 
       });
+      
       setEmployees(response.data.users || []);
       setDepartments(response.data.departments);
       setPagination({
@@ -145,11 +155,35 @@ const EmployeeManagement = () => {
         delete payload.password;
       }
       const response = await apiClient.post('/api/admin/employees', payload);
-      setEmployees(prev => [response.data, ...prev]);
-      setPagination(prev => ({ ...prev, total: prev.total + 1 }));
-      setLastUpdated(new Date());
+      
+      // Force fresh directory refresh after adding employee
+      console.log('Refreshing employee directory after adding new employee...');
+      await new Promise(resolve => setTimeout(resolve, 150));
+      
+      const refreshParams = {
+        page: 1,
+        limit: PAGE_LIMIT,
+        department: filters.department !== 'all' ? filters.department : undefined,
+        role: roleFilter !== 'all' ? roleFilter : undefined,
+        search: filters.search || undefined,
+        sortBy: filters.sortBy,
+        sortOrder: filters.sortOrder,
+        _t: Date.now()
+      };
+      
+      const refreshResponse = await apiClient.get('/api/admin/users', { params: refreshParams });
+      setEmployees(refreshResponse.data.users || []);
+      setDepartments(refreshResponse.data.departments || []);
+      setPagination({
+        currentPage: 1,
+        totalPages: refreshResponse.data.totalPages,
+        pageLimit: PAGE_LIMIT,
+        total: refreshResponse.data.total
+      });
+      
       setShowAddModal(false);
       resetForm();
+      setLastUpdated(new Date());
       showAlert('success', 'Employee added successfully!');
     } catch (error) {
       showAlert('error', error.response?.data?.message || 'Failed to add employee');
@@ -164,16 +198,55 @@ const EmployeeManagement = () => {
       if (!payload.password || (payload.role !== 'admin' && payload.role !== 'reviewer')) {
         delete payload.password;
       }
+      
+      console.log('Updating employee with payload:', payload);
+      console.log('Current role filter:', roleFilter);
+      
       const response = await apiClient.put(`/api/admin/users/${selectedEmployee._id}`, payload);
-      setEmployees(prev => prev.map(emp => 
-        emp._id === selectedEmployee._id ? response.data : emp
-      ));
+      
+      console.log('Update response:', response.data);
+      
+      // Force immediate fresh query from database after employee update
+      console.log('Refreshing employee directory after update...');
+      await new Promise(resolve => setTimeout(resolve, 150));
+      
+      const refreshParams = {
+        page: 1,
+        limit: PAGE_LIMIT,
+        department: filters.department !== 'all' ? filters.department : undefined,
+        role: roleFilter !== 'all' ? roleFilter : undefined,
+        search: filters.search || undefined,
+        sortBy: filters.sortBy,
+        sortOrder: filters.sortOrder,
+        _t: Date.now() // Cache buster to ensure fresh query
+      };
+      
+      console.log('Fresh DB query params:', refreshParams);
+      const refreshResponse = await apiClient.get('/api/admin/users', { params: refreshParams });
+      console.log('Fresh directory data:', { 
+        total: refreshResponse.data.total, 
+        usersCount: refreshResponse.data.users?.length,
+        currentRoleFilter: roleFilter,
+        updatedUsers: refreshResponse.data.users?.slice(0, 5).map(u => ({ name: u.name, role: u.role, id: u._id }))
+      });
+      
+      // Update employee directory with fresh data
+      setEmployees(refreshResponse.data.users || []);
+      setDepartments(refreshResponse.data.departments || []);
+      setPagination({
+        currentPage: 1,
+        totalPages: refreshResponse.data.totalPages,
+        pageLimit: PAGE_LIMIT,
+        total: refreshResponse.data.total
+      });
+      
       setShowEditModal(false);
       setSelectedEmployee(null);
       setLastUpdated(new Date());
       resetForm();
       showAlert('success', 'Employee updated successfully!');
     } catch (error) {
+      console.error('Update error:', error);
       showAlert('error', error.response?.data?.message || 'Failed to update employee');
     }
   };
@@ -185,8 +258,32 @@ const EmployeeManagement = () => {
 
     try {
       await apiClient.delete(`/api/admin/users/${employee._id}`);
-      setEmployees(prev => prev.filter(emp => emp._id !== employee._id));
-      setPagination(prev => ({ ...prev, total: Math.max(prev.total - 1, 0) }));
+      
+      // Force fresh directory refresh after deleting employee
+      console.log('Refreshing employee directory after deletion...');
+      await new Promise(resolve => setTimeout(resolve, 150));
+      
+      const refreshParams = {
+        page: pagination.currentPage,
+        limit: PAGE_LIMIT,
+        department: filters.department !== 'all' ? filters.department : undefined,
+        role: roleFilter !== 'all' ? roleFilter : undefined,
+        search: filters.search || undefined,
+        sortBy: filters.sortBy,
+        sortOrder: filters.sortOrder,
+        _t: Date.now()
+      };
+      
+      const refreshResponse = await apiClient.get('/api/admin/users', { params: refreshParams });
+      setEmployees(refreshResponse.data.users || []);
+      setDepartments(refreshResponse.data.departments || []);
+      setPagination({
+        currentPage: refreshResponse.data.currentPage,
+        totalPages: refreshResponse.data.totalPages,
+        pageLimit: PAGE_LIMIT,
+        total: refreshResponse.data.total
+      });
+      
       setLastUpdated(new Date());
       showAlert('success', 'Employee deleted successfully!');
     } catch (error) {
@@ -476,8 +573,8 @@ const EmployeeManagement = () => {
     });
   };
 
-  // Filter employees by role before rendering the table
-  const displayedEmployees = roleFilter === 'all' ? employees : employees.filter(emp => emp.role === roleFilter);
+  // No need to filter employees by role on frontend since backend handles it
+  const displayedEmployees = employees;
 
   if (!isAdmin) {
     return (
@@ -647,7 +744,55 @@ const EmployeeManagement = () => {
           <div className="relative">
             <select
               value={roleFilter}
-              onChange={e => setRoleFilter(e.target.value)}
+              onChange={async (e) => {
+                console.log('Role filter changed from', roleFilter, 'to', e.target.value);
+                setRoleFilter(e.target.value);
+                
+                // Force immediate fresh database query when role filter changes
+                console.log('Retrieving users freshly for role:', e.target.value);
+                
+                const freshParams = {
+                  page: 1,
+                  limit: PAGE_LIMIT,
+                  department: filters.department !== 'all' ? filters.department : undefined,
+                  role: e.target.value !== 'all' ? e.target.value : undefined,
+                  search: filters.search || undefined,
+                  sortBy: filters.sortBy,
+                  sortOrder: filters.sortOrder,
+                  _t: Date.now() // Cache buster for fresh query
+                };
+                
+                try {
+                  setLoading(true);
+                  console.log('Fresh role filter query params:', freshParams);
+                  
+                  const freshResponse = await apiClient.get('/api/admin/users', { params: freshParams });
+                  
+                  console.log('Fresh role filter data:', { 
+                    selectedRole: e.target.value,
+                    total: freshResponse.data.total, 
+                    usersCount: freshResponse.data.users?.length,
+                    freshUsers: freshResponse.data.users?.slice(0, 5).map(u => ({ name: u.name, role: u.role, id: u._id }))
+                  });
+                  
+                  // Update directory with fresh data
+                  setEmployees(freshResponse.data.users || []);
+                  setDepartments(freshResponse.data.departments || []);
+                  setPagination({
+                    currentPage: 1,
+                    totalPages: freshResponse.data.totalPages,
+                    pageLimit: PAGE_LIMIT,
+                    total: freshResponse.data.total
+                  });
+                  setLastUpdated(new Date());
+                  
+                } catch (error) {
+                  console.error('Fresh role filter query failed:', error);
+                  showAlert('error', 'Failed to retrieve users');
+                } finally {
+                  setLoading(false);
+                }
+              }}
               className="border border-gray-300 rounded-lg px-3 py-2 text-base focus:outline-none focus:ring-2 focus:ring-blue-500"
             >
               <option value="all">All Roles</option>

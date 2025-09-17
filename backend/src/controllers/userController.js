@@ -3,29 +3,68 @@ const Idea = require('../models/Idea');
 
 const getUsers = async (req, res) => {
   try {
-    const { page = 1, limit = 10, department, role } = req.query;
+    const { page = 1, limit = 20, department, role, search } = req.query;
+    
+    console.log(' [DEBUG] getUsers query params:', { page, limit, department, role, search });
     
     const filter = { isActive: true };
-    if (department) filter.department = department;
-    if (role) filter.role = role;
+    
+    // Handle search term
+    if (search) {
+      const searchRegex = new RegExp(search, 'i');
+      filter.$or = [
+        { name: searchRegex },
+        { email: searchRegex },
+        { employeeNumber: searchRegex },
+        { department: searchRegex },
+        { designation: searchRegex }
+      ];
+    }
+    
+    // Department filter
+    if (department && department !== 'all') {
+      filter.department = { $regex: new RegExp('^' + department + '$', 'i') };
+    }
+    
+    // Role filter
+    if (role && role !== 'all') {
+      const validRoles = ['employee', 'reviewer', 'admin'];
+      const selectedRole = role.toLowerCase();
+      
+      if (validRoles.includes(selectedRole)) {
+        filter.role = selectedRole;
+      } else {
+        console.warn(`Invalid role filter: ${role}`);
+      }
+    }
+    
+    console.log(' [DEBUG] User filter:', JSON.stringify(filter, null, 2));
 
-    const users = await User.find(filter)
-      .select('-__v')
-      .sort({ name: 1 })
-      .limit(limit * 1)
-      .skip((page - 1) * limit);
-
+    // Get total count for pagination
     const total = await User.countDocuments(filter);
+    const totalPages = Math.ceil(total / limit);
+    const skip = (parseInt(page) - 1) * parseInt(limit);
+
+    // Get paginated results
+    const users = await User.find(filter)
+      .select('-__v -password')
+      .sort({ name: 1 })
+      .skip(skip)
+      .limit(parseInt(limit));
+
+    // Get unique departments for filter dropdown
+    const departments = await User.distinct('department', { isActive: true });
 
     res.json({
       success: true,
       data: {
         users,
+        departments,
         pagination: {
-          page: parseInt(page),
-          limit: parseInt(limit),
+          currentPage: parseInt(page),
+          totalPages,
           total,
-          pages: Math.ceil(total / limit)
+          limit: parseInt(limit)
         }
       }
     });

@@ -8,13 +8,22 @@ const router = express.Router();
 // Get all users with pagination and filtering
 router.get('/', authenticateToken, async (req, res) => {
   try {
-    const { page = 1, limit = 50, department, search, sortBy = 'creditPoints', sortOrder = 'desc' } = req.query;
+    const { page = 1, limit = 50, department, role, search, sortBy = 'creditPoints', sortOrder = 'desc' } = req.query;
+    
+    console.log('GET /users - Role filter:', role);
     
     const query = { isActive: true };
     
     if (department && department !== 'all') {
       query.department = department;
     }
+    
+    // Add role filtering
+    if (role && role !== 'all') {
+      query.role = role;
+    }
+    
+    console.log('Query being executed:', JSON.stringify(query));
     
     if (search) {
       query.$or = [
@@ -32,6 +41,8 @@ router.get('/', authenticateToken, async (req, res) => {
       .limit(limit * 1)
       .skip((page - 1) * limit)
       .lean();
+
+    console.log(`Found ${users.length} users. Sample roles:`, users.slice(0, 3).map(u => ({ name: u.name, role: u.role })));
 
     const total = await User.countDocuments(query);
     const departments = await User.distinct('department', { isActive: true });
@@ -91,6 +102,8 @@ router.post('/bulk-upsert', authenticateToken, async (req, res) => {
 router.put('/:id', authenticateToken, async (req, res) => {
   try {
     let data = { ...req.body };
+    console.log('Updating user with data:', data);
+    
     if (data.password && (data.role === 'admin' || data.role === 'reviewer')) {
       data.password = await bcrypt.hash(data.password, 10);
     }
@@ -98,8 +111,11 @@ router.put('/:id', authenticateToken, async (req, res) => {
     if (!user) {
       return res.status(404).json({ message: 'User not found' });
     }
+    
+    console.log('Updated user:', { id: user._id, name: user.name, role: user.role });
     res.json(user);
   } catch (error) {
+    console.error('Update user error:', error);
     res.status(500).json({ message: 'Server error' });
   }
 });

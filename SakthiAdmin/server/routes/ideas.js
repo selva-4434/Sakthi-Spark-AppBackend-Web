@@ -286,6 +286,7 @@ router.patch('/:id/status', authenticateToken, requireAdminOrReviewer, async (re
       recipients = [...admins];
     }
     // Create notifications
+    const smsPromises = [];
     for (const user of recipients) {
       await Notification.create({
         recipient: user._id,
@@ -298,17 +299,34 @@ router.patch('/:id/status', authenticateToken, requireAdminOrReviewer, async (re
         priority: 'medium'
       });
 
-      // Send SMS to admin if they have a mobile number
+      // Collect SMS promises to send them all at once (prevents duplicates)
       if (user.mobileNumber) {
-        try {
-          await twilioService.customMessage(
-            user.mobileNumber,
-            `Status Update: The idea "${idea.title}" has been changed to ${status}.`
-          );
-        } catch (smsErr) {
-          console.error(`Failed to send SMS to admin ${user.name}:`, smsErr);
-        }
+        smsPromises.push({
+          number: user.mobileNumber,
+          name: user.name,
+          message: `Status Update: The idea "${idea.title}" has been changed to ${status}.`
+        });
       }
+    }
+
+    // Send all SMS messages in parallel and handle errors gracefully
+    if (smsPromises.length > 0) {
+      const smsResults = await Promise.allSettled(
+        smsPromises.map(async (sms) => {
+          try {
+            await twilioService.customMessage(sms.number, sms.message);
+            console.log(`SMS sent successfully to ${sms.name}`);
+          } catch (smsErr) {
+            console.error(`Failed to send SMS to ${sms.name}:`, smsErr.message || smsErr);
+            throw smsErr;
+          }
+        })
+      );
+      
+      // Log results
+      const successful = smsResults.filter(result => result.status === 'fulfilled').length;
+      const failed = smsResults.filter(result => result.status === 'rejected').length;
+      console.log(`SMS Summary: ${successful} sent successfully, ${failed} failed`);
     }
 
     res.json(idea);
@@ -354,10 +372,11 @@ router.patch('/:id/assign-reviewer', authenticateToken, requireAdminOrReviewer, 
         try {
           await twilioService.customMessage(
             reviewer.mobileNumber,
-            `You have been assigned a new idea to review: "${idea.title} by admin"`
+            `You have been assigned a new idea to review: "${idea.title}" by admin`
           );
+          console.log(`SMS sent successfully to reviewer ${reviewer.name}`);
         } catch (smsErr) {
-          console.error('Failed to send SMS to reviewer:', smsErr);
+          console.error(`Failed to send SMS to reviewer ${reviewer.name}:`, smsErr.message || smsErr);
         }
       }
     }

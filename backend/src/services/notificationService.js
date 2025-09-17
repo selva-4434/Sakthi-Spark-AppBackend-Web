@@ -129,6 +129,47 @@ class NotificationService {
   }
 }
 
+  // Reviewer assignment notification
+  static async notifyReviewAssigned(idea, reviewer, assigner) {
+    try {
+      if (!reviewer.mobileNumber) {
+        console.log(`[SMS SENDER] Reviewer ${reviewer.name} has no mobile number; skipping SMS.`);
+      }
+
+      const notification = {
+        recipient: reviewer._id,
+        recipientEmployeeNumber: reviewer.employeeNumber,
+        type: 'review_assigned',
+        title: 'New Idea Assigned for Review',
+        message: `You have been assigned to review idea "${idea.title}" submitted by ${assigner.name}.`,
+        relatedIdea: idea._id,
+        relatedUser: assigner._id,
+        priority: 'high',
+        metadata: {
+          ideaTitle: idea.title,
+          assignerName: assigner.name,
+          department: idea.department,
+          timestamp: new Date().toISOString()
+        }
+      };
+
+      // Create DB notification
+      await this.createNotification(notification);
+
+      // Send SMS
+      if (reviewer.mobileNumber) {
+        try {
+          await sendSMS({ to: reviewer.mobileNumber, message: `New idea assigned: "${idea.title}"` });
+          console.log(`✅ SMS sent to reviewer ${reviewer.name}`);
+        } catch (smsErr) {
+          console.error(`❌ Failed to send SMS to reviewer ${reviewer.name}:`, smsErr.message);
+        }
+      }
+    } catch (error) {
+      console.error('Error notifying reviewer assignment:', error);
+    }
+  }
+
   // Idea status change notification
   static async notifyIdeaStatusChange(idea, newStatus, reviewer) {
     try {
